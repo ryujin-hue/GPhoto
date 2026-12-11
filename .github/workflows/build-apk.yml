@@ -22,10 +22,6 @@ permissions:
   contents: write
 
 env:
-  ANDROID_HOME: ${{ github.workspace }}/android-sdk
-  ANDROID_SDK_ROOT: ${{ github.workspace }}/android-sdk
-  ANDROID_NDK_HOME: ${{ github.workspace }}/android-sdk/ndk/26.1.10909125
-  NDK_HOME: ${{ github.workspace }}/android-sdk/ndk/26.1.10909125
   NDK_VERSION: "26.1.10909125"
 
 jobs:
@@ -55,13 +51,15 @@ jobs:
         with:
           targets: aarch64-linux-android, armv7-linux-androideabi, i686-linux-android, x86_64-linux-android
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
+      # The runner image already ships the Android SDK and cmdline-tools, so
+      # there is no setup-android step (its "sdkmanager tools" call fails on
+      # current repositories because the legacy tools package was removed).
       - name: Install Android platform and NDK
         run: |
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager "platform-tools" "platforms;android-37" "build-tools;37.0.0" "ndk;$NDK_VERSION"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: npm ci
