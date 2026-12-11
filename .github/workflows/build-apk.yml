@@ -117,9 +117,6 @@ jobs:
       - name: Initialise the Android project
         run: npx tauri android init
 
-      - name: Patch the Android project
-        run: node scripts/patch-android.mjs
-
       - name: Prepare the signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -139,6 +136,9 @@ jobs:
             echo "No signing key configured - falling back to the debug APK"
             echo "SIGNING=debug" >> "$GITHUB_ENV"
           fi
+
+      - name: Patch the Android project
+        run: node scripts/patch-android.mjs
 
       - name: Build the APK
         env:
@@ -162,6 +162,14 @@ jobs:
             sleep 45
           done
           exit 1
+
+      - name: Verify the APK signature
+        run: |
+          set -e
+          APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          echo "APK: $APK"
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | tail -n 1)
+          "$APKSIGNER" verify --min-sdk-version 24 --print-certs "$APK"
 
       - name: Collect the APK
         run: |
