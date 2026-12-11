@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import PhotoThumb from "@/components/PhotoThumb";
+import { fullPhotoSrc } from "@/lib/thumbnails";
 import {
   CloseIcon,
   CloudUploadIcon,
@@ -47,10 +47,31 @@ export default function Lightbox({
   const startScale = useRef(1);
   const swipeStart = useRef<Point | null>(null);
   const lastTap = useRef(0);
+  const [src, setSrc] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     setScale(1);
     setOffset({ x: 0, y: 0 });
+  }, [photo?.id]);
+
+  // The lightbox is the only place that loads the full-resolution image.
+  useEffect(() => {
+    if (!photo) return;
+    let cancelled = false;
+    setSrc(null);
+    setLoading(true);
+    void fullPhotoSrc(photo)
+      .then((value) => {
+        if (!cancelled) setSrc(value);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [photo?.id]);
 
   useEffect(() => {
@@ -152,11 +173,24 @@ export default function Lightbox({
             transition: pointers.current.size ? "none" : "transform 160ms ease-out",
           }}
         >
-          <PhotoThumb
-            photo={photo}
-            fit="contain"
-            className="max-h-full max-w-full"
-          />
+          {src ? (
+            <img
+              src={src}
+              alt={photo.name}
+              draggable={false}
+              className="max-h-full max-w-full object-contain"
+            />
+          ) : loading ? (
+            <div className="h-40 w-40 animate-pulse rounded-2xl bg-[#161618]" />
+          ) : (
+            <div className="flex h-40 w-40 items-center justify-center rounded-2xl bg-[#161618]">
+              {isDevice ? (
+                <PhoneIcon className="h-7 w-7 text-[#3A3A3C]" />
+              ) : (
+                <DriveIcon className="h-7 w-7 text-[#3A3A3C]" />
+              )}
+            </div>
+          )}
         </div>
       </div>
 

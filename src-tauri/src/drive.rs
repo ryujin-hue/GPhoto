@@ -1,6 +1,6 @@
 use futures_util::StreamExt;
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, CONTENT_TYPE, LOCATION};
-use reqwest::Client;
+use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -29,6 +29,7 @@ struct AboutResponse {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct AboutUser {
     #[serde(default)]
     display_name: String,
@@ -49,6 +50,7 @@ struct StorageQuota {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct FileListResponse {
     #[serde(default)]
     next_page_token: Option<String>,
@@ -57,6 +59,7 @@ struct FileListResponse {
 }
 
 #[derive(Debug, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
 struct DriveFile {
     id: String,
     name: String,
@@ -65,7 +68,7 @@ struct DriveFile {
     #[serde(default)]
     size: Option<i64>,
     #[serde(default)]
-    time_created: Option<String>,
+    created_time: Option<String>,
     #[serde(default)]
     thumbnail_link: Option<String>,
     #[serde(default)]
@@ -135,7 +138,7 @@ pub async fn list_images(
         ),
         (
             "fields",
-            "nextPageToken,files(id,name,mimeType,size,timeCreated,thumbnailLink,webContentLink)"
+            "nextPageToken,files(id,name,mimeType,size,createdTime,thumbnailLink,webContentLink)"
                 .to_string(),
         ),
         ("orderBy", "createdTime desc".to_string()),
@@ -170,7 +173,7 @@ pub async fn list_images(
         .into_iter()
         .map(|f| {
             let modified = f
-                .time_created
+                .created_time
                 .as_deref()
                 .and_then(parse_rfc3339)
                 .unwrap_or_default();
@@ -203,6 +206,105 @@ pub async fn list_images(
         files,
         next_page_token: parsed.next_page_token,
     })
+}
+
+/// Fetches a small JPEG preview of a Drive image.
+///
+/// Uses the authenticated `thumbnailLink` (resized to `size` px) and only falls
+/// back to the full media stream when Drive does not provide a thumbnail.
+pub async fn thumbnail_bytes(token: &str, file_id: &str, size: u32) -> AppResult<Vec<u8>> {
+    let client = Client::new();
+
+    if let Some(link) = thumbnail_link(&client, token, file_id).await? {
+        let url = sized_thumbnail_url(&link, size);
+        let resp = client.get(&url).bearer_auth(token).send().await?;
+        let status = resp.status();
+        if status.is_success() {
+            return Ok(resp.bytes().await?.to_vec());
+        }
+        if status == StatusCode::UNAUTHORIZED {
+            return Err(AppError::Auth(format!(
+                "Drive thumbnail request failed ({status})"
+            )));
+        }
+        // Any other status falls through to the media fallback below.
+    }
+
+    let bytes = media_bytes(&client, token, file_id).await?;
+    resize_jpeg(&bytes, size)
+}
+
+/// Reads the authenticated `thumbnailLink` of a file, when Drive provides one.
+async fn thumbnail_link(
+    client: &Client,
+    token: &str,
+    file_id: &str,
+) -> AppResult<Option<String>> {
+    let resp = client
+        .get(format!("{FILES_URL}/{file_id}"))
+        .query(&[("fields", "thumbnailLink"), ("supportsAllDrives", "true")])
+        .bearer_auth(token)
+        .send()
+        .await?;
+    let status = resp.status();
+    if status == StatusCode::UNAUTHORIZED {
+        return Err(AppError::Auth(format!(
+            "Drive metadata request failed ({status})"
+        )));
+    }
+    if !status.is_success() {
+        return Ok(None);
+    }
+    let json: serde_json::Value = resp.json().await?;
+    Ok(json
+        .get("thumbnailLink")
+        .and_then(|value| value.as_str())
+        .map(|value| value.to_string()))
+}
+
+/// Downloads the full file bytes (`?alt=media`). Last-resort preview source.
+async fn media_bytes(client: &Client, token: &str, file_id: &str) -> AppResult<Vec<u8>> {
+    let resp = client
+        .get(format!("{FILES_URL}/{file_id}"))
+        .query(&[("alt", "media"), ("supportsAllDrives", "true")])
+        .bearer_auth(token)
+        .send()
+        .await?;
+    let status = resp.status();
+    if status == StatusCode::UNAUTHORIZED {
+        return Err(AppError::Auth(format!("Drive download failed ({status})")));
+    }
+    if !status.is_success() {
+        return Err(AppError::Message(format!("Drive download failed ({status})")));
+    }
+    Ok(resp.bytes().await?.to_vec())
+}
+
+/// Rewrites the size directive of a Google thumbnail URL (`=s220` -> `=s400`).
+fn sized_thumbnail_url(link: &str, size: u32) -> String {
+    if let Some(index) = link.rfind('=') {
+        let suffix = &link[index + 1..];
+        let starts_with_size = matches!(suffix.chars().next(), Some('s' | 'w' | 'h' | 'p'));
+        let looks_like_size = starts_with_size
+            && suffix.len() <= 24
+            && suffix
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == 'x');
+        if looks_like_size {
+            return format!("{}=s{}", &link[..index], size);
+        }
+        return link.to_string();
+    }
+    format!("{}=s{}", link, size)
+}
+
+/// Decodes image bytes and re-encodes a downscaled JPEG.
+fn resize_jpeg(bytes: &[u8], size: u32) -> AppResult<Vec<u8>> {
+    let image = image::load_from_memory(bytes)?;
+    let thumb = image.thumbnail(size, size).to_rgb8();
+    let mut buffer = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(thumb).write_to(&mut buffer, image::ImageFormat::Jpeg)?;
+    Ok(buffer.into_inner())
 }
 
 /// Uploads a local file to the account (resumable upload, works for big files).

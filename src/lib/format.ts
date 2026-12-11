@@ -43,6 +43,10 @@ export function monthLabel(date: Date): string {
   return MONTHS[date.getMonth()] + " " + date.getFullYear();
 }
 
+export function fullDateLabel(date: Date): string {
+  return date.getDate() + " " + MONTHS[date.getMonth()] + " " + date.getFullYear();
+}
+
 export function dayKey(timestamp: number): string {
   const date = new Date(timestamp * 1000);
   const month = String(date.getMonth() + 1).padStart(2, "0");

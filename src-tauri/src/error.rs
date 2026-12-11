@@ -9,6 +9,8 @@ pub enum AppError {
     Image(image::ImageError),
     Header(reqwest::header::InvalidHeaderValue),
     Tauri(tauri::Error),
+    /// The access token was rejected (401) - refresh it and try again.
+    Auth(String),
     Message(String),
 }
 
@@ -22,6 +24,7 @@ impl fmt::Display for AppError {
             AppError::Image(e) => write!(f, "image error: {}", e),
             AppError::Header(e) => write!(f, "header error: {}", e),
             AppError::Tauri(e) => write!(f, "tauri error: {}", e),
+            AppError::Auth(m) => write!(f, "auth error: {}", m),
             AppError::Message(m) => write!(f, "{}", m),
         }
     }

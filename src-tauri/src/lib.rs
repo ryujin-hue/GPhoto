@@ -9,11 +9,10 @@ mod models;
 mod oauth;
 mod updater;
 
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use base64::engine::general_purpose::STANDARD as B64;
-use base64::Engine;
 use chrono::Utc;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
@@ -50,6 +49,15 @@ fn config_of(app: &AppHandle) -> GphotoConfig {
 
 // ---------------------------------------------------------------- commands
 
+/// Replaces a stored secret with a marker so it never reaches the web view.
+fn mask_secret(secret: &str) -> String {
+    if secret.is_empty() {
+        String::new()
+    } else {
+        "***".to_string()
+    }
+}
+
 #[tauri::command]
 fn app_info(app: AppHandle) -> AppInfo {
     let pkg = app.package_info();
@@ -64,11 +72,7 @@ fn app_info(app: AppHandle) -> AppInfo {
 #[tauri::command]
 fn get_config(app: AppHandle) -> GphotoConfig {
     let mut cfg = config_of(&app);
-    cfg.client_secret = if cfg.client_secret.is_empty() {
-        String::new()
-    } else {
-        "***".to_string()
-    };
+    cfg.client_secret = mask_secret(&cfg.client_secret);
     cfg
 }
 
@@ -103,10 +107,9 @@ fn set_config(
             .map_err(|_| "config lock poisoned".to_string())?;
         *guard = cfg;
     }
-    Ok(GphotoConfig {
-        client_secret: "***".to_string(),
-        ..config_of(&app)
-    })
+    let mut cfg = config_of(&app);
+    cfg.client_secret = mask_secret(&cfg.client_secret);
+    Ok(cfg)
 }
 
 #[tauri::command]
@@ -267,33 +270,110 @@ async fn sync_drive_photos(app: AppHandle) -> Result<Vec<Photo>, String> {
     state(&app).db.list_photos().map_err(|e| e.to_string())
 }
 
-/// Lazily renders a thumbnail for a local photo.
+/// Lazily renders a thumbnail for a local photo as a data URL.
 #[tauri::command]
-fn device_thumbnail(app: AppHandle, path: String) -> Option<String> {
-    if let Some(cached) = state(&app).thumbs.get(&path) {
+fn device_thumbnail(app: AppHandle, path: String, size: Option<u32>) -> Option<String> {
+    let size = size.unwrap_or(480).clamp(64, 2048);
+    let key = format!("{}@{}", path, size);
+    if let Some(cached) = state(&app).thumbs.get(&key) {
         return Some(cached);
     }
-    let data = local::thumbnail(&path)?;
-    state(&app).thumbs.put(&path, &data);
+    let data = local::thumbnail(&path, size)?;
+    state(&app).thumbs.put(&key, &data);
     Some(data)
 }
 
-/// Fallback thumbnail for a Drive photo when Drive has no thumbnailLink.
-#[tauri::command]
-async fn drive_thumbnail(app: AppHandle, file_id: String) -> Result<String, String> {
-    let accounts = state(&app).db.list_accounts().map_err(|e| e.to_string())?;
-    for account in accounts {
-        let token = match ensure_token(&app, account.id).await {
-            Ok(t) => t,
-            Err(_) => continue,
-        };
-        if let Ok(bytes) = download_bytes(&token, &file_id).await {
-            if let Some(data) = thumbnail_from_bytes(&bytes) {
-                return Ok(data);
+/// Local cache path of a Drive thumbnail (`{account}_{file}_{size}.jpg`).
+fn thumb_cache_path(
+    app: &AppHandle,
+    account_id: i64,
+    file_id: &str,
+    size: u32,
+) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_cache_dir()
+        .map_err(|error| error.to_string())?
+        .join("thumbs");
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    let safe: String = file_id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
             }
+        })
+        .collect();
+    Ok(dir.join(format!("{}_{}_{}.jpg", account_id, safe, size)))
+}
+
+/// Returns a cached thumbnail file for a Drive photo, fetching it when needed.
+///
+/// The returned path can be rendered with `convertFileSrc` in the web view.
+#[tauri::command]
+async fn drive_thumbnail(
+    app: AppHandle,
+    file_id: String,
+    account_id: Option<i64>,
+    size: Option<u32>,
+) -> Result<String, String> {
+    let size = size.unwrap_or(400).clamp(64, 2048);
+    let accounts = state(&app).db.list_accounts().map_err(|e| e.to_string())?;
+    let candidates: Vec<Account> = match account_id {
+        Some(id) => accounts.into_iter().filter(|a| a.id == id).collect(),
+        None => accounts,
+    };
+    if candidates.is_empty() {
+        return Err("Connect a Google account to load Drive thumbnails".to_string());
+    }
+
+    // Disk cache first: no network, no token work.
+    for account in &candidates {
+        let path = thumb_cache_path(&app, account.id, &file_id, size)?;
+        if path.is_file() {
+            return Ok(path.to_string_lossy().to_string());
         }
     }
-    Err("The thumbnail could not be generated".to_string())
+
+    let mut last_error = "The thumbnail could not be generated".to_string();
+    for account in &candidates {
+        let dest = thumb_cache_path(&app, account.id, &file_id, size)?;
+        let token = match ensure_token(&app, account.id).await {
+            Ok(token) => token,
+            Err(error) => {
+                last_error = error.to_string();
+                continue;
+            }
+        };
+        let bytes = match drive::thumbnail_bytes(&token, &file_id, size).await {
+            Ok(bytes) => bytes,
+            Err(AppError::Auth(_)) => {
+                let fresh = match force_token(&app, account.id).await {
+                    Ok(token) => token,
+                    Err(error) => {
+                        last_error = error.to_string();
+                        continue;
+                    }
+                };
+                match drive::thumbnail_bytes(&fresh, &file_id, size).await {
+                    Ok(bytes) => bytes,
+                    Err(error) => {
+                        last_error = error.to_string();
+                        continue;
+                    }
+                }
+            }
+            Err(error) => {
+                last_error = error.to_string();
+                continue;
+            }
+        };
+        std::fs::write(&dest, &bytes).map_err(|error| error.to_string())?;
+        return Ok(dest.to_string_lossy().to_string());
+    }
+    Err(last_error)
 }
 
 #[tauri::command]
@@ -460,6 +540,26 @@ async fn ensure_token(app: &AppHandle, account_id: i64) -> AppResult<String> {
     Ok(tokens.access_token)
 }
 
+/// Refreshes the token even when it has not expired yet (used after a 401).
+async fn force_token(app: &AppHandle, account_id: i64) -> AppResult<String> {
+    let db = &state(app).db;
+    let (_, refresh, _) = db
+        .account_tokens(account_id)?
+        .ok_or_else(|| AppError::Message("The account is not connected".into()))?;
+    let refresh = refresh.filter(|r| !r.is_empty()).ok_or_else(|| {
+        AppError::Message("The Google session expired - please reconnect the account".into())
+    })?;
+    let cfg = config_of(app);
+    let tokens = oauth::refresh_access_token(&cfg, &refresh).await?;
+    db.update_tokens(
+        account_id,
+        &tokens.access_token,
+        tokens.refresh_token.as_deref(),
+        tokens.expires_at,
+    )?;
+    Ok(tokens.access_token)
+}
+
 async fn backup_paths(app: &AppHandle, paths: Vec<String>) -> Result<BackupSummary, String> {
     let db = &state(app).db;
     let accounts = db.list_accounts().map_err(|e| e.to_string())?;
@@ -565,33 +665,6 @@ async fn backup_paths(app: &AppHandle, paths: Vec<String>) -> Result<BackupSumma
         free_space: free,
         results,
     })
-}
-
-async fn download_bytes(token: &str, file_id: &str) -> Result<Vec<u8>, String> {
-    let client = reqwest::Client::new();
-    let resp = client
-        .get(format!("https://www.googleapis.com/drive/v3/files/{file_id}"))
-        .query(&[("alt", "media"), ("supportsAllDrives", "true")])
-        .bearer_auth(token)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    if !resp.status().is_success() {
-        return Err(format!("status {}", resp.status()));
-    }
-    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
-    Ok(bytes.to_vec())
-}
-
-fn thumbnail_from_bytes(bytes: &[u8]) -> Option<String> {
-    let image = image::load_from_memory(bytes).ok()?;
-    let thumb = image.thumbnail(480, 480);
-    let mut buffer = std::io::Cursor::new(Vec::new());
-    thumb.write_to(&mut buffer, image::ImageFormat::Png).ok()?;
-    Some(format!(
-        "data:image/png;base64,{}",
-        B64.encode(buffer.into_inner())
-    ))
 }
 
 fn random_nonce() -> String {

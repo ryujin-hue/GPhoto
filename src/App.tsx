@@ -238,13 +238,13 @@ export default function App() {
       unlisten();
 
       await api.installUpdate(path);
-      notify("Downloaded " + Math.round(downloaded) + "% - opening the installer");
+      notify("Download finished - opening the installer");
     } catch (err) {
       notify(String(err));
     } finally {
       setInstalling(false);
     }
-  }, [appInfo, downloaded, notify, update]);
+  }, [notify, update]);
 
   const runBackup = useCallback(async () => {
     setBackupBusy(true);

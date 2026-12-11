@@ -119,9 +119,9 @@ pub async fn revoke(cfg: &GphotoConfig, token: &str) -> AppResult<()> {
 
 fn compact(body: &str) -> String {
     let trimmed = body.trim();
-    if trimmed.len() > 300 {
-        format!("{}...", &trimmed[..300])
-    } else {
-        trimmed.to_string()
+    let mut out: String = trimmed.chars().take(300).collect();
+    if trimmed.chars().count() > 300 {
+        out.push_str("...");
     }
+    out
 }

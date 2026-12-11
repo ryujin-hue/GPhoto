@@ -20,7 +20,7 @@ const SCAN_SUBDIRS: &[&str] = &[
     "DCIM",
     "Pictures",
     "Pictures/Screenshots",
-    "Pictures/Screenshots",
+    "Pictures/Downloads",
     "Download",
     "Movies",
     "Documents",
@@ -153,14 +153,18 @@ fn walk(dir: &Path, depth: usize, seen: &mut HashSet<String>, out: &mut Vec<Phot
     }
 }
 
-/// Creates a downscaled PNG data-url for a local photo.
-pub fn thumbnail(path: &str) -> Option<String> {
+/// Creates a downscaled JPEG data-url for a local photo.
+///
+/// JPEG keeps the payload small, which matters for the 4-column grid on Android.
+pub fn thumbnail(path: &str, max: u32) -> Option<String> {
     let reader = ImageReader::open(path).ok()?.with_guessed_format().ok()?;
     let image = reader.decode().ok()?;
-    let thumb = image.thumbnail(480, 480);
+    let thumb = image.thumbnail(max, max).to_rgb8();
     let mut buffer = std::io::Cursor::new(Vec::new());
-    thumb.write_to(&mut buffer, image::ImageFormat::Png).ok()?;
-    Some(format!("data:image/png;base64,{}", B64.encode(buffer.into_inner())))
+    image::DynamicImage::ImageRgb8(thumb)
+        .write_to(&mut buffer, image::ImageFormat::Jpeg)
+        .ok()?;
+    Some(format!("data:image/jpeg;base64,{}", B64.encode(buffer.into_inner())))
 }
 
 /// Reads the capture timestamp out of the EXIF metadata (falls back to mtime).

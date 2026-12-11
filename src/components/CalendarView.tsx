@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "@/components/Icons";
 import PhotoThumb from "@/components/PhotoThumb";
-import { cn, monthLabel, photosPerDay } from "@/lib/format";
+import { cn, fullDateLabel, monthLabel, photosPerDay } from "@/lib/format";
 import type { Photo } from "@/types";
 
 interface CalendarViewProps {
@@ -153,11 +153,11 @@ export default function CalendarView({ photos, onOpenPhoto }: CalendarViewProps)
         <div className="mt-5 flex items-center justify-between rounded-2xl bg-[#161618] px-4 py-3">
           <div>
             <p className="text-[13px] font-semibold text-white">
-              {monthLabel(new Date(year, month, Number(selected.slice(-2))))}
+              {fullDateLabel(new Date(year, month, Number(selected.slice(-2))))}
             </p>
             <p className="text-[11.5px] text-[#8E8E93]">
               {perDay.get(selected)
-                ? "Tap the thumbnail again to open it"
+                ? "Tap Open to view this day"
                 : "No photos on this day"}
             </p>
           </div>

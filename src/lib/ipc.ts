@@ -54,11 +54,12 @@ export const scanDevicePhotos = () => call<Photo[]>("scan_device_photos");
 
 export const syncDrivePhotos = () => call<Photo[]>("sync_drive_photos");
 
-export const deviceThumbnail = (path: string) =>
-  call<string | null>("device_thumbnail", { path });
+export const deviceThumbnail = (path: string, size?: number) =>
+  call<string | null>("device_thumbnail", { path, size: size ?? null });
 
-export const driveThumbnail = (fileId: string) =>
-  call<string>("drive_thumbnail", { fileId });
+/** JavaScript wrapper for the Rust disk-cached Drive thumbnail fetcher. */
+export const driveThumbnail = (fileId: string, accountId?: number | null, size?: number) =>
+  call<string>("drive_thumbnail", { fileId, accountId: accountId ?? null, size: size ?? null });
 
 export const deletePhoto = (
   photo: Photo,
