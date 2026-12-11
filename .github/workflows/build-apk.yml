@@ -51,9 +51,21 @@ jobs:
         with:
           targets: aarch64-linux-android, armv7-linux-androideabi, i686-linux-android, x86_64-linux-android
 
-      # The runner image already ships the Android SDK and cmdline-tools, so
-      # there is no setup-android step (its "sdkmanager tools" call fails on
-      # current repositories because the legacy tools package was removed).
+      # The runner image no longer ships the Android SDK and the setup-android
+      # action is broken (it installs the removed legacy tools package), so the
+      # SDK is installed here from the official cmdline-tools package.
+      - name: Set up the Android SDK
+        run: |
+          set -e
+          SDK_ROOT="$HOME/android-sdk"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          mkdir -p "$SDK_ROOT/cmdline-tools"
+          curl -sSLo /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip
+          unzip -q /tmp/cmdline-tools.zip -d "$SDK_ROOT/cmdline-tools"
+          mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+
       - name: Install Android platform and NDK
         run: |
           yes | sdkmanager --licenses > /dev/null || true
