@@ -1,30 +1,45 @@
 #!/usr/bin/env node
 /**
- * Injects the Google OAuth client into the Tauri configuration.
- * Used by CI so the released APK is built with the real client ID.
+ * Validates the Google OAuth client that is used for the build.
+ *
+ * The client is deliberately NEVER written into a tracked file. It reaches the
+ * app through the GPHOTO_CLIENT_ID / GPHOTO_CLIENT_SECRET environment
+ * variables, which src-tauri/src/config.rs bakes into the binary with
+ * option_env!(). That keeps the credential out of the git history, so GitHub
+ * Push Protection never blocks a push.
+ *
+ * Build an APK with the client pre-configured:
+ *   GPHOTO_CLIENT_ID=... GPHOTO_CLIENT_SECRET=... npx tauri android build
+ *
+ * Without the variables the app still works - the user can paste the client
+ * into Settings -> Google OAuth client, which is stored in SQLite.
  */
-import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const file = resolve(root, "src-tauri/tauri.conf.json");
+void root;
 
-const clientId = process.env.GPHOTO_CLIENT_ID;
-const clientSecret = process.env.GPHOTO_CLIENT_SECRET;
-const redirectUri = process.env.GPHOTO_REDIRECT_URI;
+const clientId = (process.env.GPHOTO_CLIENT_ID || "").trim();
+const clientSecret = (process.env.GPHOTO_CLIENT_SECRET || "").trim();
+const redirectUri = (process.env.GPHOTO_REDIRECT_URI || "").trim();
+const strict = process.argv.includes("--strict");
+
+const mask = (v) => (v ? v.slice(0, 6) + "..." + v.slice(-4) : "(unset)");
+
+console.log("Google OAuth client for this build:");
+console.log("  client id     :", mask(clientId));
+console.log("  client secret :", clientSecret ? "(set)" : "(unset)");
+console.log("  redirect uri  :", redirectUri || "gphoto://callback");
 
 if (!clientId) {
-  console.log("GPHOTO_CLIENT_ID not set - keeping the placeholder in tauri.conf.json");
-  process.exit(0);
+  console.log(
+    "\nNo GPHOTO_CLIENT_ID set - the APK will ask for the client in Settings."
+  );
+  if (strict) {
+    console.error("GPHOTO_CLIENT_ID is required in strict mode.");
+    process.exit(1);
+  }
+} else {
+  console.log("\nThe client will be baked into the binary at compile time.");
 }
-
-const conf = JSON.parse(readFileSync(file, "utf8"));
-conf.plugins = conf.plugins || {};
-conf.plugins.gphoto = conf.plugins.gphoto || {};
-if (clientId) conf.plugins.gphoto.clientId = clientId;
-if (clientSecret) conf.plugins.gphoto.clientSecret = clientSecret;
-if (redirectUri) conf.plugins.gphoto.redirectUri = redirectUri;
-
-writeFileSync(file, JSON.stringify(conf, null, 2) + "\n");
-console.log("Injected Google OAuth client into tauri.conf.json");

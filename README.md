@@ -161,6 +161,10 @@ GPHOTO_CLIENT_SECRET=xxxxxxxxxxxxxxxx \
 npx tauri android build --apk --target aarch64
 ```
 
+> The client is **never committed**. It travels from the environment variable into the binary
+> (`option_env!` in `src-tauri/src/config.rs`), so the git history stays clean and GitHub Push
+> Protection never blocks a release.
+
 > The OAuth flow uses access_type=offline and prompt=consent, so Google returns a refresh token.
 > GPhoto stores it in SQLite and renews the access token automatically - the user signs in once.
 
@@ -268,9 +272,10 @@ console, one command injects them, bumps the patch version and produces a signed
 node scripts/setup-oauth.mjs 1234567890-abc.apps.googleusercontent.com G-xxxxxxxx
 ```
 
-The result lands in `dist-apk/GPhoto-vX.Y.Z.apk`. The same values are injected into
-`src-tauri/tauri.conf.json` (`plugins.gphoto`) and compiled into the binary, so the
-installed app signs in to Drive straight away.
+The result lands in `dist-apk/GPhoto-vX.Y.Z.apk`. The values are handed to the compiler
+through the `GPHOTO_CLIENT_ID` / `GPHOTO_CLIENT_SECRET` environment variables and baked
+into the binary, so the installed app signs in to Drive straight away - and no credential
+is ever written into a tracked file.
 
 **Or configure it on the device** - open the app and paste the client ID *and* the client
 secret into **Settings - Google OAuth client - Save client**. Both are stored in the local

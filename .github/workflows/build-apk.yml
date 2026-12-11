@@ -66,7 +66,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Inject Google OAuth client
+      # The OAuth client is baked into the binary through GPHOTO_CLIENT_*
+      # environment variables (option_env! in src-tauri/src/config.rs), never
+      # written into a tracked file - so the release commit stays secret-free.
+      - name: Validate Google OAuth client
         env:
           GPHOTO_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GPHOTO_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
