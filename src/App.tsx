@@ -185,7 +185,9 @@ export default function App() {
     try {
       const start = await api.oauthStart();
       await api.openExternal(start.url);
-      notify("Complete the Google sign-in in your browser");
+      notify(
+        'Sign-in opened in Chrome. If Google says "Access blocked", add gphoto://callback to the OAuth client redirect URIs.',
+      );
     } catch (err) {
       setConnectBusy(false);
       notify(String(err));

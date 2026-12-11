@@ -81,10 +81,17 @@ const deepLink = [
   '            </intent-filter>',
 ].join('\n');
 
+// The Tauri CLI already generates a deep link filter from
+// plugins.deep-link.mobile - only add one when it is missing.
 if (!manifest.includes('android:scheme="gphoto"')) {
   const marker = '</activity>';
   const index = manifest.indexOf(marker);
   manifest = manifest.slice(0, index) + deepLink + '\n        ' + manifest.slice(index);
+} else {
+  // Drop the redundant scheme-only filter, the generated one carries the host.
+  if (manifest.includes(deepLink)) {
+    manifest = manifest.split(deepLink).join('');
+  }
 }
 
 write(manifestPath, manifest);
