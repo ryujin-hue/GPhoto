@@ -11,7 +11,13 @@ src-tauri/gen/
 *.apk
 *.aab
 *.keystore
+*.jks
+*.p12
+*.pem
 !src-tauri/gen/android/app/src/main/res/**/*.png
+
+# signing credentials (never commit the release key)
+src-tauri/keystore/
 
 # logs
 *.log

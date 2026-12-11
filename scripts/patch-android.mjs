@@ -136,11 +136,24 @@ console.log("Copied the OLED adaptive icon and the FileProvider paths");
 
 // -------------------------------------------------------------- signing
 
+// Signing credentials are resolved in this order:
+//   1. environment variables (used by CI)
+//   2. src-tauri/keystore/signing.json (local, git-ignored)
+// The keystore itself is never committed - see .gitignore.
+let localSigning = {};
+try {
+  localSigning = JSON.parse(readFileSync(resolve(root, "src-tauri/keystore/signing.json"), "utf8"));
+} catch {
+  localSigning = {};
+}
 const keystorePath =
-  process.env.GPHOTO_KEYSTORE || resolve(root, "src-tauri/keystore/gphoto.jks");
-const storePassword = process.env.GPHOTO_KEYSTORE_PASSWORD || "gphoto";
-const keyAlias = process.env.GPHOTO_KEY_ALIAS || "gphoto";
-const keyPassword = process.env.GPHOTO_KEY_PASSWORD || "gphoto";
+  process.env.GPHOTO_KEYSTORE ||
+  (localSigning.keystore
+    ? resolve(root, "src-tauri/keystore", localSigning.keystore)
+    : resolve(root, "src-tauri/keystore/gphoto.jks"));
+const storePassword = process.env.GPHOTO_KEYSTORE_PASSWORD || localSigning.storePassword || "";
+const keyAlias = process.env.GPHOTO_KEY_ALIAS || localSigning.alias || "gphoto";
+const keyPassword = process.env.GPHOTO_KEY_PASSWORD || localSigning.keyPassword || storePassword;
 
 const gradlePath = join(androidRoot, "app/build.gradle.kts");
 if (existsSync(keystorePath) && existsSync(gradlePath)) {

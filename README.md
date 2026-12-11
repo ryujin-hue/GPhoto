@@ -291,8 +291,12 @@ Android refuses to install an unsigned APK, so the release build needs a keystor
 
 ```
 keytool -genkeypair -v -keystore src-tauri/keystore/gphoto.jks -alias gphoto \
-  -keyalg RSA -keysize 2048 -validity 10000 -storepass gphoto -keypass gphoto \
+  -keyalg RSA -keysize 2048 -validity 10000 -storepass <YOUR_PASSWORD> -keypass <YOUR_PASSWORD> \
   -dname "CN=GPhoto, O=GPhoto"
+
+# keep the password out of the shell history and out of git
+printf '{"keystore":"gphoto.jks","alias":"gphoto","storePassword":"%s","keyPassword":"%s"}\n' \
+  "$PASSWORD" "$PASSWORD" > src-tauri/keystore/signing.json
 
 node scripts/patch-android.mjs
 npx tauri android build --apk --target aarch64
@@ -300,6 +304,12 @@ npx tauri android build --apk --target aarch64
 
 `scripts/patch-android.mjs` wires the keystore into `build.gradle.kts` automatically and
 falls back to an unsigned APK when no keystore is present.
+
+> **The release key is never committed.** `src-tauri/keystore/` is git-ignored and GitHub Push
+> Protection rejects a push that contains a `.jks`/`.keystore` file. Keep the key offline and
+> distribute it to CI only through the repository secrets below. Losing it means every future
+> release has to be installed from scratch, because Android refuses updates signed with a
+> different key.
 
 **GitHub Actions**
 
