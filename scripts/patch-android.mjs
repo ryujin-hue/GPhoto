@@ -88,16 +88,119 @@ if (!manifest.includes('android:scheme="gphoto"')) {
   const index = manifest.indexOf(marker);
   manifest = manifest.slice(0, index) + deepLink + '\n        ' + manifest.slice(index);
 } else {
-  // Drop the redundant scheme-only filters. The Tauri CLI generates one
-  // filter that carries the host plus one that only carries the scheme, and
-  // the exact text differs between CLI versions, so match the blocks
-  // structurally instead of comparing the literal block.
+  // Drop the redundant scheme-only filters. The Tauri CLI generates one filter
+  // that carries the host plus one that only carries the scheme, and the exact
+  // text differs between CLI versions, so match the blocks structurally.
   const carriesHost = /<intent-filter>[\s\S]*?android:scheme="gphoto"[\s\S]*?android:host=[\s\S]*?<\/intent-filter>/.test(manifest);
   if (carriesHost) {
     manifest = manifest.replace(/[ \t]*<intent-filter>[\s\S]*?<\/intent-filter>/g, (block) =>
-      block.includes('android:scheme="gphoto"') && !block.includes('android:host=') ? '' : block
+      block.includes('android:scheme="gphoto"') && !block.includes('android:host=') ? '' : block,
     );
   }
+}
+
+write(manifestPath, manifest);
+console.log('Patched AndroidManifest.xml (permissions + gphoto:// deep link)');
+
+// ------------------------------------------------------------- native plugin
+
+const javaDir = join(appRoot, "java/com/gphoto/app");
+mkdirSync(javaDir, { recursive: true });
+copyFileSync(join(overlay, "GPhotoPlugin.kt"), join(javaDir, "GPhotoPlugin.kt"));
+
+const activityPath = join(javaDir, "MainActivity.kt");
+let activity = read(activityPath);
+if (activity.includes("registerPlugin(GPhotoPlugin")) {
+  // The plugin is registered from Rust (gphoto_plugin.rs), not from Kotlin.
+  activity = activity
+    .split("\n    registerPlugin(GPhotoPlugin::class.java)")
+    .join("");
+  write(activityPath, activity);
+}
+console.log("Installed GPhotoPlugin.kt (registered from Rust)");
+
+// ------------------------------------------------------------ resource overlay
+
+copyTree(join(overlay, "res"), join(appRoot, "res"));
+
+// Merge the extra FileProvider paths into the generated file_paths.xml so the
+// package installer can serve the downloaded APK.
+const filePaths = join(appRoot, "res/xml/file_paths.xml");
+if (existsSync(filePaths)) {
+  let paths = read(filePaths);
+  const extra = [
+    '  <files-path name="gphoto_files" path="." />',
+    '  <external-files-path name="gphoto_external_files" path="." />',
+  ].join("\n");
+  if (!paths.includes("gphoto_external_files")) {
+    paths = paths.split("</paths>").join(extra + "\n</paths>");
+    write(filePaths, paths);
+  }
+}
+console.log("Copied the OLED adaptive icon and the FileProvider paths");
+
+// -------------------------------------------------------------- signing
+
+// Signing credentials are resolved in this order:
+//   1. environment variables (used by CI)
+//   2. src-tauri/keystore/signing.json (local, git-ignored)
+// The keystore itself is never committed - see .gitignore.
+let localSigning = {};
+try {
+  localSigning = JSON.parse(readFileSync(resolve(root, "src-tauri/keystore/signing.json"), "utf8"));
+} catch {
+  localSigning = {};
+}
+const keystorePath =
+  process.env.GPHOTO_KEYSTORE ||
+  (localSigning.keystore
+    ? resolve(root, "src-tauri/keystore", localSigning.keystore)
+    : resolve(root, "src-tauri/keystore/gphoto.jks"));
+const storePassword = process.env.GPHOTO_KEYSTORE_PASSWORD || localSigning.storePassword || "";
+const keyAlias = process.env.GPHOTO_KEY_ALIAS || localSigning.alias || "gphoto";
+const keyPassword = process.env.GPHOTO_KEY_PASSWORD || localSigning.keyPassword || storePassword;
+
+const gradlePath = join(androidRoot, "app/build.gradle.kts");
+if (existsSync(keystorePath) && existsSync(gradlePath)) {
+  let gradle = read(gradlePath);
+  // Always refresh the keystore location, it differs per machine.
+  const storeLine =
+    '            storeFile = file(System.getenv("GPHOTO_KEYSTORE") ?: "' + keystorePath + '")';
+  gradle = gradle
+    .split(/^ +storeFile = file\(.*\)$/m)
+    .join(storeLine);
+  // Keep the credentials in sync with the keystore that is actually used, the
+  // passwords change whenever the release key is rotated.
+  gradle = gradle
+    .split(/^ +storePassword = .*$/m)
+    .join('            storePassword = System.getenv("GPHOTO_KEYSTORE_PASSWORD") ?: "' + storePassword + '"');
+  gradle = gradle
+    .split(/^ +keyAlias = .*$/m)
+    .join('            keyAlias = System.getenv("GPHOTO_KEY_ALIAS") ?: "' + keyAlias + '"');
+  gradle = gradle
+    .split(/^ +keyPassword = .*$/m)
+    .join('            keyPassword = System.getenv("GPHOTO_KEY_PASSWORD") ?: "' + keyPassword + '"');
+  if (!gradle.includes("signingConfigs")) {
+    const signing = [
+      "    signingConfigs {",
+      '        create("release") {',
+      '            storeFile = file(System.getenv("GPHOTO_KEYSTORE") ?: "' + keystorePath + '")',
+      '            storePassword = System.getenv("GPHOTO_KEYSTORE_PASSWORD") ?: "' + storePassword + '"',
+      '            keyAlias = System.getenv("GPHOTO_KEY_ALIAS") ?: "' + keyAlias + '"',
+      '            keyPassword = System.getenv("GPHOTO_KEY_PASSWORD") ?: "' + keyPassword + '"',
+      "        }",
+      "    }",
+      "",
+    ].join("\n");
+    gradle = gradle.split("android {\n").join("android {\n" + signing);
+    gradle = gradle
+      .split('getByName("release") {')
+      .join('getByName("release") {\n            signingConfig = signingConfigs.getByName("release")');
+  }
+  write(gradlePath, gradle);
+  console.log("Configured the release signing config");
+} else {
+  console.log("No keystore found - the release APK stays unsigned");
 }
 
 // Keep the Gradle/Kotlin daemons small enough for CI runners.
