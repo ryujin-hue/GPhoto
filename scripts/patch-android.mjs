@@ -91,9 +91,9 @@ if (!manifest.includes('android:scheme="gphoto"')) {
   // Drop the redundant scheme-only filters. The Tauri CLI generates one filter
   // that carries the host plus one that only carries the scheme, and the exact
   // text differs between CLI versions, so match the blocks structurally.
-  const carriesHost = /<intent-filter>[\s\S]*?android:scheme="gphoto"[\s\S]*?android:host=[\s\S]*?<\/intent-filter>/.test(manifest);
+  const carriesHost = /<intent-filter\s*>[\s\S]*?android:scheme="gphoto"[\s\S]*?android:host="callback"[\s\S]*?<\/intent-filter>/.test(manifest);
   if (carriesHost) {
-    manifest = manifest.replace(/[ \t]*<intent-filter>[\s\S]*?<\/intent-filter>/g, (block) =>
+    manifest = manifest.replace(/[ \t]*<intent-filter\s*>[\s\S]*?<\/intent-filter>/g, (block) =>
       block.includes('android:scheme="gphoto"') && !block.includes('android:host=') ? '' : block,
     );
   }
