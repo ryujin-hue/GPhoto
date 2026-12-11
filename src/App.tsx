@@ -39,6 +39,7 @@ export default function App() {
   const [permissions, setPermissions] = useState<PermissionState | null>(null);
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [clientId, setClientId] = useState("");
+  const [clientSecret, setClientSecret] = useState("");
   const [backupEnabled, setBackupEnabled] = useState(true);
   const [backupBusy, setBackupBusy] = useState(false);
   const [summary, setSummary] = useState<BackupSummary | null>(null);
@@ -118,7 +119,10 @@ export default function App() {
       if (accountList) setAccounts(accountList);
       if (cached) setPhotos(cached);
       if (perm) setPermissions(perm);
-      if (cfg) setClientId(cfg.clientId ?? "");
+      if (cfg) {
+        setClientId(cfg.clientId ?? "");
+        setClientSecret(cfg.clientSecret ?? "");
+      }
 
       try {
         const stored = window.localStorage.getItem("gphoto.smartBackup");
@@ -309,11 +313,12 @@ export default function App() {
   );
 
   const saveClientId = useCallback(
-    async (value: string) => {
+    async (value: string, secret: string) => {
       try {
-        await api.call("set_config", { clientId: value });
-        setClientId(value);
-        notify("Client ID saved");
+        const config = await api.setConfig(value, secret);
+        setClientId(config.clientId ?? value);
+        setClientSecret(config.clientSecret ?? "");
+        notify("Google OAuth client saved");
       } catch (err) {
         notify(String(err));
       }
@@ -415,13 +420,14 @@ export default function App() {
         permissions={permissions}
         update={update}
         clientId={clientId}
+        clientSecret={clientSecret}
         checking={checkingUpdate}
         onClose={() => setSettingsOpen(false)}
         onCheckUpdate={() => void checkUpdate()}
         onInstallUpdate={() => void installUpdate()}
         onRequestPermission={() => void requestPermission()}
         onOpenSystemSettings={() => void openSystemSettings()}
-        onSaveClientId={(value) => void saveClientId(value)}
+        onSaveClientId={(value, secret) => void saveClientId(value, secret)}
         onOpenRepo={() => void api.openExternal(REPO_URL + "/releases")}
       />
 

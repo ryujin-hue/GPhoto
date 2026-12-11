@@ -9,13 +9,14 @@ interface SettingsSheetProps {
   permissions: PermissionState | null;
   update: UpdateInfo | null;
   clientId: string;
+  clientSecret: string;
   checking: boolean;
   onClose: () => void;
   onCheckUpdate: () => void;
   onInstallUpdate: () => void;
   onRequestPermission: () => void;
   onOpenSystemSettings: () => void;
-  onSaveClientId: (clientId: string) => void;
+  onSaveClientId: (clientId: string, clientSecret: string) => void;
   onOpenRepo: () => void;
 }
 
@@ -25,6 +26,7 @@ export default function SettingsSheet({
   permissions,
   update,
   clientId,
+  clientSecret,
   checking,
   onClose,
   onCheckUpdate,
@@ -35,9 +37,11 @@ export default function SettingsSheet({
   onOpenRepo,
 }: SettingsSheetProps) {
   const [draftClientId, setDraftClientId] = useState(clientId);
+  const [draftSecret, setDraftSecret] = useState("");
 
   useEffect(() => {
     setDraftClientId(clientId);
+    setDraftSecret("");
   }, [clientId, open]);
 
   if (!open) return null;
@@ -182,8 +186,8 @@ export default function SettingsSheet({
             </h3>
             <div className="gphoto-card mt-2.5 rounded-2xl p-4">
               <p className="text-[11.5px] leading-relaxed text-[#8E8E93]">
-                Paste the OAuth client ID from the Google Cloud console. It is stored locally on
-                this device.
+                Paste the OAuth client ID and secret from the Google Cloud console. Both are
+                stored locally on this device.
               </p>
               <input
                 value={draftClientId}
@@ -194,12 +198,22 @@ export default function SettingsSheet({
                 autoCorrect="off"
                 className="mt-3 w-full rounded-xl border border-white/10 bg-black/60 px-3 py-2.5 text-[12.5px] text-white outline-none placeholder:text-[#4A4A4E] focus:border-[#6366F1]"
               />
+              <input
+                value={draftSecret}
+                onChange={(event) => setDraftSecret(event.target.value)}
+                placeholder={clientSecret ? "Saved - type a new secret to replace it" : "G-xxxxxxxx client secret"}
+                spellCheck={false}
+                autoCapitalize="none"
+                autoCorrect="off"
+                type="password"
+                className="mt-2 w-full rounded-xl border border-white/10 bg-black/60 px-3 py-2.5 text-[12.5px] text-white outline-none placeholder:text-[#4A4A4E] focus:border-[#6366F1]"
+              />
               <button
                 type="button"
-                onClick={() => onSaveClientId(draftClientId)}
+                onClick={() => onSaveClientId(draftClientId, draftSecret)}
                 className="mt-2.5 w-full rounded-xl bg-[#1C1C1E] py-2.5 text-[12.5px] font-semibold text-white active:scale-[0.98]"
               >
-                Save client ID
+                Save client
               </button>
             </div>
           </div>

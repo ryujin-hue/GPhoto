@@ -259,6 +259,25 @@ npx tauri icon assets/app-icon.png  # icons/ + Android mipmaps
 
 ---
 
+## One command setup
+
+Once you have the **Client ID** (and optionally the **Client secret**) from the Google Cloud
+console, one command injects them, bumps the patch version and produces a signed APK:
+
+```
+node scripts/setup-oauth.mjs 1234567890-abc.apps.googleusercontent.com G-xxxxxxxx
+```
+
+The result lands in `dist-apk/GPhoto-vX.Y.Z.apk`. The same values are injected into
+`src-tauri/tauri.conf.json` (`plugins.gphoto`) and compiled into the binary, so the
+installed app signs in to Drive straight away.
+
+**Or configure it on the device** - open the app and paste the client ID *and* the client
+secret into **Settings - Google OAuth client - Save client**. Both are stored in the local
+SQLite database and never leave the phone.
+
+---
+
 ## Signing the release APK
 
 Android refuses to install an unsigned APK, so the release build needs a keystore.

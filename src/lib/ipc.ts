@@ -25,8 +25,11 @@ export interface GphotoConfig {
 
 export const getConfig = () => call<GphotoConfig>("get_config");
 
-export const setConfig = (clientId: string) =>
-  call<GphotoConfig>("set_config", { clientId });
+export const setConfig = (clientId: string, clientSecret?: string) =>
+  call<GphotoConfig>("set_config", {
+    clientId,
+    clientSecret: clientSecret && clientSecret.length > 0 ? clientSecret : null,
+  });
 
 export const listAccounts = () => call<Account[]>("list_accounts");
 

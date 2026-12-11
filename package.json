@@ -1,7 +1,7 @@
 {
   "name": "gphoto",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "GPhoto - a personal, multi-account Google Drive photo gallery for Android",
   "type": "module",
   "scripts": {
@@ -14,7 +14,9 @@
     "android:dev": "tauri android dev",
     "android:build": "tauri android build --apk --target aarch64",
     "android:build:universal": "tauri android build --apk --target universal",
-    "version:bump": "node scripts/bump-version.mjs"
+    "version:bump": "node scripts/bump-version.mjs",
+    "setup:oauth": "node scripts/setup-oauth.mjs",
+    "setup:android": "node scripts/patch-android.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.1.1",
