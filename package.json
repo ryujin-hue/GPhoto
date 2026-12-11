@@ -1,7 +1,7 @@
 {
   "name": "gphoto",
   "private": true,
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "GPhoto - a personal, multi-account Google Drive photo gallery for Android",
   "type": "module",
   "scripts": {
