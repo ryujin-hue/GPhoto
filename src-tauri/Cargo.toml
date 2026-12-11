@@ -1,6 +1,6 @@
 [package]
 name = "gphoto"
-version = "1.0.3"
+version = "1.0.4"
 description = "GPhoto - a personal, multi-account Google Drive photo gallery for Android"
 authors = ["GPhoto"]
 edition = "2021"
