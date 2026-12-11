@@ -147,11 +147,21 @@ jobs:
           GPHOTO_GITHUB_REPO: ${{ github.repository }}
           SIGNING: ${{ env.SIGNING }}
         run: |
-          if [ "$SIGNING" = "release" ]; then
-            npx tauri android build --apk --target aarch64
-          else
-            npx tauri android build --apk --debug --target aarch64
-          fi
+          set +e
+          for attempt in 1 2 3; do
+            echo "::group::Build attempt $attempt"
+            if [ "$SIGNING" = "release" ]; then
+              npx tauri android build --apk --target aarch64
+            else
+              npx tauri android build --apk --debug --target aarch64
+            fi
+            code=$?
+            echo "::endgroup::"
+            if [ $code -eq 0 ]; then exit 0; fi
+            echo "::warning::build attempt $attempt failed with exit code $code - usually a transient HTTP 429 from Maven Central, retrying in 45s"
+            sleep 45
+          done
+          exit 1
 
       - name: Collect the APK
         run: |
