@@ -97,17 +97,19 @@ No gcloud, no gh. Everything below happens in the browser.
 
 ### 1. Create a project
 
+> **Project ID for GPhoto: `gphoto-517408`** - every link below is already pre-filled with it.
+
 Open **https://console.cloud.google.com/projectcreate** and create a project, for example GPhoto.
 Copy the **Project ID** (it looks like gphoto-123456).
 
 ### 2. Enable the Google Drive API
 
-Open **https://console.cloud.google.com/apis/library/drive.googleapis.com?project=YOUR_PROJECT_ID**
+Open **https://console.cloud.google.com/apis/library/drive.googleapis.com?project=gphoto-517408**
 and click **Enable**.
 
 ### 3. Configure the OAuth consent screen
 
-Open **https://console.cloud.google.com/apis/credentials/consent?project=YOUR_PROJECT_ID**
+Open **https://console.cloud.google.com/apis/credentials/consent?project=gphoto-517408**
 
 | Field | Value |
 |---|---|
@@ -123,7 +125,7 @@ Open **https://console.cloud.google.com/apis/credentials/consent?project=YOUR_PR
 
 ### 4. Create the OAuth client
 
-Open **https://console.cloud.google.com/apis/credentials/oauthclient?project=YOUR_PROJECT_ID**
+Open **https://console.cloud.google.com/apis/credentials/oauthclient?project=gphoto-517408**
 
 * **Application type**: **Desktop app** (Android installed apps use the same client type)
 * **Name**: GPhoto Android
