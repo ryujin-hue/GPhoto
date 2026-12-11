@@ -69,7 +69,7 @@ jobs:
       - name: Install Android platform and NDK
         run: |
           yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platform-tools" "platforms;android-37" "build-tools;37.0.0" "ndk;$NDK_VERSION"
+          sdkmanager "platform-tools" "platforms;android-37.0" "platforms;android-37.2" "build-tools;37.0.0" "ndk;$NDK_VERSION"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
           echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
 
