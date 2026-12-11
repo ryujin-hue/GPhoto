@@ -1,0 +1,41 @@
+# dependencies
+node_modules/
+dist/
+dist-ssr/
+
+# rust
+src-tauri/target/
+src-tauri/gen/
+
+# android build artifacts
+*.apk
+*.aab
+*.keystore
+!src-tauri/gen/android/app/src/main/res/**/*.png
+
+# logs
+*.log
+npm-debug.log*
+yarn-error.log*
+
+# editor / os
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# env
+.env
+.env.*
+!.env.example
+
+# local preview assets
+preview/
+public/mock/
+scripts/*.log
+dist-apk/
