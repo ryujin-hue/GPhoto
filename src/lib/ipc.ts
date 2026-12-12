@@ -136,3 +136,10 @@ export const onDownloadProgress = (
   listen<{ downloaded: number; total: number; percent: number }>("update://progress", (event) =>
     handler(event.payload),
   );
+
+/** Reads the app-private startup log for an explicit share action. */
+export const readStartupDiagnostics = () => call<string>("read_startup_diagnostics");
+
+/** Shares diagnostic text using Android's native Sharesheet. */
+export const shareStartupDiagnostics = (content: string) =>
+  androidPlugin<void>("share_diagnostic_log", { content });

@@ -435,6 +435,14 @@ fn open_app_settings(app: AppHandle) -> Result<(), String> {
     android::open_app_settings(&app)
 }
 
+/// Reads startup diagnostics for explicit user export.
+#[tauri::command]
+fn read_startup_diagnostics(app: AppHandle) -> Result<String, String> {
+    let path = app.path().app_data_dir().map_err(|error| error.to_string())?
+        .join("startup-diagnostics.log");
+    std::fs::read_to_string(path).map_err(|error| format!("Could not read startup diagnostics: {}", error))
+}
+
 // ---------------------------------------------------------------- helpers
 
 /// Returns a valid access token, refreshing it when it is about to expire.
@@ -703,6 +711,7 @@ pub fn run() {
             permission_state,
             request_media_permission,
             open_app_settings,
+            read_startup_diagnostics,
         ])
         .run(tauri::generate_context!())
         .expect("error while running GPhoto");

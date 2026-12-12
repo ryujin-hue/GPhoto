@@ -123,6 +123,24 @@ fn record_plugin_diagnostic(app: &tauri::AppHandle, message: &str) {
     }
 }
 
+/// Opens Android's share sheet with the diagnostic text supplied by Rust.
+#[tauri::command]
+async fn share_diagnostic_log(
+    plugin: tauri::State<'_, Gphoto>,
+    content: String,
+) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        plugin.handle.run_mobile_plugin::<()>("shareDiagnosticLog", json!({ "content": content }))
+            .map_err(|error| error.to_string())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (plugin, content);
+        Err("Sharing diagnostic logs is only supported on Android".into())
+    }
+}
+
 /// Builds the GPhoto native plugin.
 pub fn init() -> TauriPlugin<Wry, ()> {
     Builder::<Wry, ()>::new("gphoto")
@@ -156,6 +174,7 @@ pub fn init() -> TauriPlugin<Wry, ()> {
             request_media_permissions,
             open_app_settings,
             install_apk,
+            share_diagnostic_log,
         ])
         .build()
 }
