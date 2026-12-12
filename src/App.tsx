@@ -314,6 +314,19 @@ export default function App() {
     [notify, refreshPhotos],
   );
 
+  const exportDiagnostics = useCallback(async () => {
+    try {
+      const content = await api.readStartupDiagnostics();
+      if (!content.trim()) {
+        notify("No startup diagnostics have been recorded yet");
+        return;
+      }
+      await api.shareStartupDiagnostics(content);
+    } catch (err) {
+      notify(String(err));
+    }
+  }, [notify]);
+
   const saveClientId = useCallback(
     async (value: string, secret: string) => {
       try {
@@ -431,6 +444,7 @@ export default function App() {
         onOpenSystemSettings={() => void openSystemSettings()}
         onSaveClientId={(value, secret) => void saveClientId(value, secret)}
         onOpenRepo={() => void api.openExternal(REPO_URL + "/releases")}
+        onExportDiagnostics={() => void exportDiagnostics()}
       />
 
       <Lightbox
