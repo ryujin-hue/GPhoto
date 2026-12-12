@@ -89,15 +89,18 @@ jobs:
       - name: Auto-version
         id: version
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.bump }}" ]; then
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            VERSION=$(node -p "require('./package.json').version")
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.bump }}" ]; then
             VERSION=$(node scripts/bump-version.mjs "${{ inputs.bump }}")
           else
             VERSION=$(node scripts/bump-version.mjs)
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Release version: $VERSION"
+          echo "Build version: $VERSION"
 
       - name: Commit and tag the release
+        if: github.event_name != 'pull_request'
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -187,6 +190,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish the GitHub release
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.version }}
