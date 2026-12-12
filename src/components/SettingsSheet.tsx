@@ -18,6 +18,7 @@ interface SettingsSheetProps {
   onOpenSystemSettings: () => void;
   onSaveClientId: (clientId: string, clientSecret: string) => void;
   onOpenRepo: () => void;
+  onExportDiagnostics: () => void;
 }
 
 export default function SettingsSheet({
@@ -35,6 +36,7 @@ export default function SettingsSheet({
   onOpenSystemSettings,
   onSaveClientId,
   onOpenRepo,
+  onExportDiagnostics,
 }: SettingsSheetProps) {
   const [draftClientId, setDraftClientId] = useState(clientId);
   const [draftSecret, setDraftSecret] = useState("");
@@ -93,6 +95,24 @@ export default function SettingsSheet({
                 <dd className="font-medium text-white">{appInfo?.platform ?? "-"}</dd>
               </div>
             </dl>
+          </div>
+
+          <div className="mt-4">
+            <h3 className="text-[12px] font-semibold uppercase tracking-[0.14em] text-[#8E8E93]">
+              Diagnostics
+            </h3>
+            <div className="gphoto-card mt-2.5 rounded-2xl p-4">
+              <p className="text-[11.5px] leading-relaxed text-[#8E8E93]">
+                Export startup checkpoints and technical errors to share with support. No photos are included.
+              </p>
+              <button
+                type="button"
+                onClick={onExportDiagnostics}
+                className="mt-3 w-full rounded-xl bg-[#1C1C1E] py-3 text-[13px] font-semibold text-white active:scale-[0.98]"
+              >
+                Export startup diagnostics
+              </button>
+            </div>
           </div>
 
           <div className="mt-4">
