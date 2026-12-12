@@ -9,6 +9,7 @@
 use serde_json::json;
 use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
 use tauri::{Manager, Wry};
+use std::io::Write;
 
 use crate::models::PermissionState;
 
@@ -102,18 +103,51 @@ async fn install_apk(plugin: tauri::State<'_, Gphoto>, path: String) -> Result<(
     }
 }
 
+/// Persist native-plugin startup checkpoints for diagnosis on devices without ADB.
+fn record_plugin_diagnostic(app: &tauri::AppHandle, message: &str) {
+    if let Ok(dir) = app.path().app_data_dir() {
+        if std::fs::create_dir_all(&dir).is_ok() {
+            if let Ok(mut file) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(dir.join("startup-diagnostics.log"))
+            {
+                let _ = writeln!(
+                    file,
+                    "[{}] {}",
+                    chrono::Utc::now().to_rfc3339(),
+                    message
+                );
+            }
+        }
+    }
+}
+
 /// Builds the GPhoto native plugin.
 pub fn init() -> TauriPlugin<Wry, ()> {
     Builder::<Wry, ()>::new("gphoto")
         .setup(|app, api| {
+            record_plugin_diagnostic(app.handle(), "native_plugin_setup:begin");
             #[cfg(target_os = "android")]
             {
-                let handle = api.register_android_plugin(PLUGIN_IDENTIFIER, PLUGIN_CLASS)?;
-                app.manage(Gphoto { handle });
+                match api.register_android_plugin(PLUGIN_IDENTIFIER, PLUGIN_CLASS) {
+                    Ok(handle) => {
+                        record_plugin_diagnostic(app.handle(), "native_plugin_registration:success");
+                        app.manage(Gphoto { handle });
+                    }
+                    Err(error) => {
+                        record_plugin_diagnostic(
+                            app.handle(),
+                            &format!("native_plugin_registration:error: {}", error),
+                        );
+                        return Err(error.into());
+                    }
+                }
             }
             #[cfg(not(target_os = "android"))]
             {
                 app.manage(Gphoto {});
+                record_plugin_diagnostic(app.handle(), "native_plugin_registration:desktop");
             }
             Ok(())
         })
