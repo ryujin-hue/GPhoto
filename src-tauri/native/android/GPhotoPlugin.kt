@@ -62,6 +62,26 @@ class GPhotoPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     @Command
+    fun shareDiagnosticLog(invoke: Invoke) {
+        try {
+            val content = invoke.getArgs().getString("content", null)
+            if (content.isNullOrBlank()) {
+                invoke.reject("No diagnostic log is available to share")
+                return
+            }
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "GPhoto startup diagnostics")
+                putExtra(Intent.EXTRA_TEXT, content)
+            }
+            activity.startActivity(Intent.createChooser(sendIntent, "Share GPhoto diagnostic log"))
+            invoke.resolve()
+        } catch (error: Exception) {
+            invoke.reject(error.message ?: "Could not open the share sheet")
+        }
+    }
+
+    @Command
     fun installApk(invoke: Invoke) {
         try {
             val path = invoke.getArgs().getString("path", null)
