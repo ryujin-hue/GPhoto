@@ -10,6 +10,7 @@ mod oauth;
 mod updater;
 
 use std::sync::Mutex;
+use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::engine::general_purpose::STANDARD as B64;
@@ -604,6 +605,24 @@ fn random_nonce() -> String {
     format!("{:032x}", mixed)
 }
 
+// ---------------------------------------------------------------- startup diagnostics
+
+/// Append startup checkpoints to the app-private data directory.
+/// This file is intentionally local: it contains technical errors, not user photos or tokens.
+fn record_startup_diagnostic(app: &AppHandle, message: &str) {
+    if let Ok(dir) = app.path().app_data_dir() {
+        if std::fs::create_dir_all(&dir).is_ok() {
+            if let Ok(mut file) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(dir.join("startup-diagnostics.log"))
+            {
+                let _ = writeln!(file, "[{}] {}", Utc::now().to_rfc3339(), message);
+            }
+        }
+    }
+}
+
 // ------------------------------------------------------------------ setup
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -613,10 +632,23 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(gphoto_plugin::init())
         .setup(|app| {
-            let data_dir = app.path().app_data_dir()?;
-            std::fs::create_dir_all(&data_dir)?;
+            record_startup_diagnostic(app.handle(), "tauri_setup:begin");
 
-            let db = Db::open(&data_dir.join("gphoto.db"))?;
+            let data_dir = app.path().app_data_dir().map_err(|error| {
+                record_startup_diagnostic(app.handle(), &format!("app_data_dir:error: {}", error));
+                error
+            })?;
+            std::fs::create_dir_all(&data_dir).map_err(|error| {
+                record_startup_diagnostic(app.handle(), &format!("create_app_data_dir:error: {}", error));
+                error
+            })?;
+            record_startup_diagnostic(app.handle(), "app_data_dir:ready");
+
+            let db = Db::open(&data_dir.join("gphoto.db")).map_err(|error| {
+                record_startup_diagnostic(app.handle(), &format!("sqlite_open_or_migrate:error: {}", error));
+                error
+            })?;
+            record_startup_diagnostic(app.handle(), "sqlite:ready");
 
             let mut cfg = GphotoConfig::from_tauri_config();
             cfg.apply_env_overrides();
@@ -636,6 +668,7 @@ pub fn run() {
                 thumbs: ThumbCache::default(),
                 cfg: Mutex::new(cfg),
             });
+            record_startup_diagnostic(app.handle(), "app_state:ready");
 
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             {
