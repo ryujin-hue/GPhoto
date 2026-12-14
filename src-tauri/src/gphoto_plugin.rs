@@ -1,15 +1,15 @@
 //! Native Android bridge for GPhoto.
 //!
 //! The Rust side cannot reach the Android Activity directly, so the few
-//! platform specific actions (runtime media permissions, the app settings
-//! page and the package installer) live in a small Kotlin plugin
+//! platform specific actions (runtime media permissions, the system settings page and
+//! the package installer) live in a small Kotlin plugin
 //! (~BT~src-tauri/native/android/GPhotoPlugin.kt~BT~). This module registers that Kotlin
 //! plugin and forwards the commands to it.
 
 use serde_json::json;
+use std::io::Write;
 use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
 use tauri::{Manager, Wry};
-use std::io::Write;
 
 use crate::models::PermissionState;
 
@@ -131,7 +131,9 @@ async fn share_diagnostic_log(
 ) -> Result<(), String> {
     #[cfg(target_os = "android")]
     {
-        plugin.handle.run_mobile_plugin::<()>("shareDiagnosticLog", json!({ "content": content }))
+        plugin
+            .handle
+            .run_mobile_plugin::<()>("shareDiagnosticLog", json!({ "content": content }))
             .map_err(|error| error.to_string())
     }
     #[cfg(not(target_os = "android"))]
@@ -145,17 +147,17 @@ async fn share_diagnostic_log(
 pub fn init() -> TauriPlugin<Wry, ()> {
     Builder::<Wry, ()>::new("gphoto")
         .setup(|app, api| {
-            record_plugin_diagnostic(app.handle(), "native_plugin_setup:begin");
+            record_plugin_diagnostic(app, "native_plugin_setup:begin");
             #[cfg(target_os = "android")]
             {
                 match api.register_android_plugin(PLUGIN_IDENTIFIER, PLUGIN_CLASS) {
                     Ok(handle) => {
-                        record_plugin_diagnostic(app.handle(), "native_plugin_registration:success");
+                        record_plugin_diagnostic(app, "native_plugin_registration:success");
                         app.manage(Gphoto { handle });
                     }
                     Err(error) => {
                         record_plugin_diagnostic(
-                            app.handle(),
+                            app,
                             &format!("native_plugin_registration:error: {}", error),
                         );
                         return Err(error.into());
@@ -165,7 +167,7 @@ pub fn init() -> TauriPlugin<Wry, ()> {
             #[cfg(not(target_os = "android"))]
             {
                 app.manage(Gphoto {});
-                record_plugin_diagnostic(app.handle(), "native_plugin_registration:desktop");
+                record_plugin_diagnostic(app, "native_plugin_registration:desktop");
             }
             Ok(())
         })

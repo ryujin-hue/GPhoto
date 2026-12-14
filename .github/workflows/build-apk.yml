@@ -86,30 +86,40 @@ jobs:
           GPHOTO_REDIRECT_URI: ${{ vars.GPHOTO_REDIRECT_URI }}
         run: node scripts/configure-client.mjs
 
-      - name: Auto-version
+      - name: Select build version
         id: version
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.bump }}" ]; then
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            if [ "${{ github.ref }}" != "refs/heads/main" ]; then
+              echo "Releases can only be created from main." >&2
+              exit 1
+            fi
             VERSION=$(node scripts/bump-version.mjs "${{ inputs.bump }}")
           else
-            VERSION=$(node scripts/bump-version.mjs)
+            VERSION=$(node -p "require('./package.json').version")
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Release version: $VERSION"
+          echo "Build version: $VERSION"
 
       - name: Commit and tag the release
+        if: github.event_name == 'workflow_dispatch'
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
+          set -e
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git rev-parse --quiet --verify "refs/tags/v$VERSION" >/dev/null; then
+            echo "Release tag v$VERSION already exists; refusing to overwrite it." >&2
+            exit 1
+          fi
           git add package.json src-tauri/Cargo.toml src-tauri/tauri.conf.json
           if ! git diff --cached --quiet; then
             git commit -m "chore(release): v$VERSION [skip ci]"
             git push origin HEAD:main
           fi
-          git tag -f "v$VERSION"
-          git push --force origin "refs/tags/v$VERSION"
+          git tag "v$VERSION"
+          git push origin "refs/tags/v$VERSION"
 
       - name: Generate the custom GPhoto icons
         run: npx tauri icon assets/app-icon.png
@@ -171,6 +181,13 @@ jobs:
           APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | tail -n 1)
           "$APKSIGNER" verify --min-sdk-version 24 --print-certs "$APK"
 
+      - name: Verify APK ABI contents
+        run: |
+          set -e
+          APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          unzip -Z1 "$APK" | grep -Eq '^lib/arm64-v8a/[^/]+\.so$'
+          echo "Verified ARM64 native libraries in $APK"
+
       - name: Collect the APK
         run: |
           mkdir -p dist-apk
@@ -187,6 +204,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish the GitHub release
+        if: github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.version }}
