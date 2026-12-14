@@ -55,6 +55,13 @@ pub struct Db {
     conn: Mutex<Connection>,
 }
 
+fn database_lock_error(operation: &str) -> crate::error::AppError {
+    crate::error::AppError::Message(format!(
+        "Database lock was poisoned while attempting to {}",
+        operation
+    ))
+}
+
 impl Db {
     pub fn open(path: &Path) -> AppResult<Self> {
         let conn = Connection::open(path)?;
@@ -68,7 +75,10 @@ impl Db {
     }
 
     fn migrate(&self) -> AppResult<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| database_lock_error("schema migration"))?;
         conn.execute_batch(SCHEMA)?;
         Ok(())
     }
@@ -76,7 +86,10 @@ impl Db {
     // ---------------------------------------------------------------- settings
 
     pub fn get_setting(&self, key: &str) -> Option<String> {
-        let conn = self.conn.lock().unwrap();
+        let conn = match self.conn.lock() {
+            Ok(conn) => conn,
+            Err(_) => return None,
+        };
         conn.query_row(
             "SELECT value FROM settings WHERE key = ?1",
             params![key],
@@ -87,7 +100,7 @@ impl Db {
     }
 
     pub fn set_setting(&self, key: &str, value: &str) -> AppResult<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().map_err(|_| database_lock_error("write setting"))?;
         conn.execute(
             "INSERT INTO settings(key, value) VALUES(?1, ?2)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -99,7 +112,7 @@ impl Db {
     // ---------------------------------------------------------------- accounts
 
     pub fn list_accounts(&self) -> AppResult<Vec<Account>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().map_err(|_| database_lock_error("list accounts"))?;
         let mut stmt = conn.prepare(
             "SELECT id, email, google_account_id, quota_total, quota_used, expires_at, connected_at,
                     CASE WHEN refresh_token IS NOT NULL AND refresh_token != '' THEN 1 ELSE 0 END
@@ -114,7 +127,7 @@ impl Db {
     }
 
     pub fn account_tokens(&self, id: i64) -> AppResult<Option<(String, Option<String>, i64)>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().map_err(|_| database_lock_error("read account tokens"))?;
         let found = conn
             .query_row(
                 "SELECT access_token, refresh_token, expires_at FROM accounts WHERE id = ?1",
@@ -132,7 +145,7 @@ impl Db {
     }
 
     pub fn account_by_email(&self, email: &str) -> AppResult<Option<i64>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().map_err(|_| database_lock_error("look up account by email"))?;
         let found = conn
             .query_row(
                 "SELECT id FROM accounts WHERE email = ?1",
@@ -152,7 +165,7 @@ impl Db {
         refresh_token: Option<&str>,
         expires_at: i64,
     ) -> AppResult<i64> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().map_err(|_| database_lock_error("save account"))?;
         let now = chrono::Utc::now().timestamp();
         conn.execute(
             "INSERT INTO accounts(email, google_account_id, access_token, refresh_token, expires_at, connected_at)
@@ -173,7 +186,7 @@ impl Db {
     }
 
     pub fn update_tokens(&self, id: i64, access: &str, refresh: Option<&str>, expires_at: i64) -> AppResult<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().map_err(|_| database_lock_error("update account tokens"))?;
         conn.execute(
             "UPDATE accounts
              SET access_token = ?2,
@@ -186,7 +199,7 @@ impl Db {
     }
 
     pub fn update_quota(&self, id: i64, total: i64, used: i64) -> AppResult<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().map_err(|_| database_lock_error("update account quota"))?;
         conn.execute(
             "UPDATE accounts SET quota_total = ?2, quota_used = ?3 WHERE id = ?1",
             params![id, total, used],
@@ -195,7 +208,7 @@ impl Db {
     }
 
     pub fn delete_account(&self, id: i64) -> AppResult<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().map_err(|_| database_lock_error("delete account"))?;
         conn.execute("DELETE FROM photos WHERE account_id = ?1", params![id])?;
         conn.execute("DELETE FROM accounts WHERE id = ?1", params![id])?;
         Ok(())
@@ -204,7 +217,7 @@ impl Db {
     // ------------------------------------------------------------------ photos
 
     pub fn list_photos(&self) -> AppResult<Vec<Photo>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().map_err(|_| database_lock_error("list photos"))?;
         let mut stmt = conn.prepare(
             "SELECT id, source, name, account_id, account_email, drive_file_id, local_path,
                     mime_type, size, modified_at, thumbnail_url, thumbnail_data
@@ -219,7 +232,7 @@ impl Db {
     }
 
     pub fn upsert_photos(&self, photos: &[Photo]) -> AppResult<()> {
-        let mut conn = self.conn.lock().unwrap();
+        let mut conn = self.conn.lock().map_err(|_| database_lock_error("save photos"))?;
         let tx = conn.transaction()?;
         {
             let mut stmt = tx.prepare(
@@ -256,7 +269,7 @@ impl Db {
     }
 
     pub fn delete_photos(&self, ids: &[String]) -> AppResult<()> {
-        let mut conn = self.conn.lock().unwrap();
+        let mut conn = self.conn.lock().map_err(|_| database_lock_error("delete photos"))?;
         let tx = conn.transaction()?;
         {
             let mut stmt = tx.prepare("DELETE FROM photos WHERE id = ?1")?;
@@ -269,7 +282,7 @@ impl Db {
     }
 
     pub fn delete_photos_of_account(&self, account_id: i64) -> AppResult<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().map_err(|_| database_lock_error("delete account photos"))?;
         conn.execute("DELETE FROM photos WHERE account_id = ?1", params![account_id])?;
         Ok(())
     }
@@ -277,7 +290,7 @@ impl Db {
     // ----------------------------------------------------------------- backups
 
     pub fn backup_for(&self, local_path: &str) -> AppResult<Option<(String, Option<String>)>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().map_err(|_| database_lock_error("look up backup record"))?;
         let found = conn
             .query_row(
                 "SELECT drive_file_id, account_email FROM backups WHERE local_path = ?1",
@@ -295,7 +308,7 @@ impl Db {
         account_email: &str,
         file_name: &str,
     ) -> AppResult<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().map_err(|_| database_lock_error("save backup record"))?;
         conn.execute(
             "INSERT INTO backups(local_path, drive_file_id, account_email, file_name, backed_up_at)
              VALUES(?1, ?2, ?3, ?4, ?5)
@@ -315,13 +328,13 @@ impl Db {
     }
 
     pub fn remove_backup(&self, local_path: &str) -> AppResult<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().map_err(|_| database_lock_error("remove backup record"))?;
         conn.execute("DELETE FROM backups WHERE local_path = ?1", params![local_path])?;
         Ok(())
     }
 
     pub fn backup_count(&self) -> AppResult<usize> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().map_err(|_| database_lock_error("count backup records"))?;
         let n: i64 = conn.query_row("SELECT COUNT(*) FROM backups", [], |row| row.get(0))?;
         Ok(n as usize)
     }
