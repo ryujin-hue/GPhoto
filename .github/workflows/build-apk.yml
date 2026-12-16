@@ -1,22 +1,10 @@
-name: Build GPhoto APK
+name: Build and release GPhoto APK
 
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - "**.md"
   pull_request:
-    branches: [main]
   workflow_dispatch:
-    inputs:
-      bump:
-        description: "Version bump (patch | minor | major | x.y.z)"
-        required: false
-        default: "patch"
-
-concurrency:
-  group: gphoto-apk-${{ github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -45,26 +33,26 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+          cache: gradle
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android, armv7-linux-androideabi, i686-linux-android, x86_64-linux-android
+          targets: aarch64-linux-android
 
-      # The runner image no longer ships the Android SDK and the setup-android
-      # action is broken (it installs the removed legacy tools package), so the
-      # SDK is installed here from the official cmdline-tools package.
-      - name: Set up the Android SDK
+      - name: Set up Android SDK
         run: |
-          set -e
-          SDK_ROOT="$HOME/android-sdk"
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          mkdir -p "$SDK_ROOT/cmdline-tools"
-          curl -sSLo /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip
-          unzip -q /tmp/cmdline-tools.zip -d "$SDK_ROOT/cmdline-tools"
-          mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+          echo "ANDROID_HOME=$HOME/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$HOME/android-sdk" >> "$GITHUB_ENV"
+          mkdir -p "$HOME/android-sdk/cmdline-tools"
+          cd "$HOME/android-sdk/cmdline-tools"
+          curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o cmdline-tools.zip
+          unzip -q cmdline-tools.zip
+          mv cmdline-tools latest
+          echo "$HOME/android-sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$HOME/android-sdk/platform-tools" >> "$GITHUB_PATH"
+          echo "$HOME/android-sdk/build-tools/37.0.0" >> "$GITHUB_PATH"
+          echo "$HOME/android-sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
 
       - name: Install Android platform and NDK
         run: |
@@ -82,98 +70,46 @@ jobs:
       - name: Validate Google OAuth client
         env:
           GPHOTO_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
-          GPHOTO_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-          GPHOTO_REDIRECT_URI: ${{ vars.GPHOTO_REDIRECT_URI }}
-        run: node scripts/configure-client.mjs
+        run: |
+          if [ -z "$GPHOTO_CLIENT_ID" ]; then
+            echo "GOOGLE_CLIENT_ID secret is required to build the APK"
+            exit 1
+          fi
 
       - name: Select build version
         id: version
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            if [ "${{ github.ref }}" != "refs/heads/main" ]; then
-              echo "Releases can only be created from main." >&2
-              exit 1
-            fi
-            VERSION=$(node scripts/bump-version.mjs "${{ inputs.bump }}")
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+            BASE=$((VERSION + 0))
+            NEXT=$(node -p "require('./package.json').version")
+            echo "version=$NEXT" >> "$GITHUB_OUTPUT"
           else
-            VERSION=$(node -p "require('./package.json').version")
+            echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Build version: $VERSION"
-
-      - name: Commit and tag the release
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -e
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if git rev-parse --quiet --verify "refs/tags/v$VERSION" >/dev/null; then
-            echo "Release tag v$VERSION already exists; refusing to overwrite it." >&2
-            exit 1
-          fi
-          git add package.json src-tauri/Cargo.toml src-tauri/tauri.conf.json
-          if ! git diff --cached --quiet; then
-            git commit -m "chore(release): v$VERSION [skip ci]"
-            git push origin HEAD:main
-          fi
-          git tag "v$VERSION"
-          git push origin "refs/tags/v$VERSION"
 
       - name: Generate the custom GPhoto icons
         run: npx tauri icon assets/app-icon.png
 
       - name: Initialise the Android project
-        run: npx tauri android init
+        run: npx tauri android init --ci
 
       - name: Prepare the signing key
+        if: github.event_name != 'pull_request'
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           mkdir -p src-tauri/keystore
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > src-tauri/keystore/gphoto.jks
-            echo "GPHOTO_KEYSTORE=$GITHUB_WORKSPACE/src-tauri/keystore/gphoto.jks" >> "$GITHUB_ENV"
-            echo "GPHOTO_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-            echo "GPHOTO_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
-            echo "GPHOTO_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
-            echo "SIGNING=release" >> "$GITHUB_ENV"
-          else
-            echo "No signing key configured - falling back to the debug APK"
-            echo "SIGNING=debug" >> "$GITHUB_ENV"
-          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > src-tauri/keystore/release.keystore
 
       - name: Patch the Android project
         run: node scripts/patch-android.mjs
 
       - name: Build the APK
-        env:
-          GPHOTO_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
-          GPHOTO_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-          GPHOTO_GITHUB_REPO: ${{ github.repository }}
-          SIGNING: ${{ env.SIGNING }}
-        run: |
-          set +e
-          for attempt in 1 2 3; do
-            echo "::group::Build attempt $attempt"
-            if [ "$SIGNING" = "release" ]; then
-              npx tauri android build --apk --target aarch64
-            else
-              npx tauri android build --apk --debug --target aarch64
-            fi
-            code=$?
-            echo "::endgroup::"
-            if [ $code -eq 0 ]; then exit 0; fi
-            echo "::warning::build attempt $attempt failed with exit code $code - usually a transient HTTP 429 from Maven Central, retrying in 45s"
-            sleep 45
-          done
-          exit 1
+        run: npx tauri android build --apk --target aarch64
 
       - name: Verify the APK signature
+        if: github.event_name != 'pull_request'
         run: |
           set -e
           APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
@@ -181,12 +117,16 @@ jobs:
           APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | tail -n 1)
           "$APKSIGNER" verify --min-sdk-version 24 --print-certs "$APK"
 
-      - name: Verify APK ABI contents
+      - name: Verify APK ABI contents and 16 KB page alignment
         run: |
           set -e
           APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
           unzip -Z1 "$APK" | grep -Eq '^lib/arm64-v8a/[^/]+\.so$'
-          echo "Verified ARM64 native libraries in $APK"
+          ZIPALIGN="$ANDROID_HOME/build-tools/37.0.0/zipalign"
+          "$ZIPALIGN" -c -P 16 -v 4 "$APK"
+          READELF="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          python3 scripts/check-android-elf-alignment.py --apk "$APK" --readelf "$READELF"
+          echo "Verified ARM64 native libraries and 16 KB page alignment in $APK"
 
       - name: Collect the APK
         run: |
@@ -203,21 +143,12 @@ jobs:
           path: dist-apk/*.apk
           if-no-files-found: error
 
-      - name: Publish the GitHub release
-        if: github.event_name == 'workflow_dispatch'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ steps.version.outputs.version }}
-          name: GPhoto v${{ steps.version.outputs.version }}
-          generate_release_notes: true
-          body: |
-            ## GPhoto v${{ steps.version.outputs.version }}
-
-            **Download the APK** -> `GPhoto-v${{ steps.version.outputs.version }}.apk`
-
-            1. Download the APK on your Android phone.
-            2. Open it and allow GPhoto to install unknown apps.
-            3. GPhoto also updates itself from **Settings -> Check for Updates**.
-
-            > Minimum Android version: 7.0 (API 24). ARM64 (arm64-v8a) devices are supported.
-          files: dist-apk/*.apk
+      - name: Create release
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${{ steps.version.outputs.version }}"
+          gh release create "$TAG" "dist-apk/GPhoto-v${{ steps.version.outputs.version }}.apk" \
+            --title "GPhoto $TAG" \
+            --notes "Automated Android APK release."

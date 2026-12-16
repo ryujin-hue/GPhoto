@@ -1,0 +1,7 @@
+# Android 15+ devices may use 16 KB memory pages. NDK r27 and older need
+# explicit linker flags so Rust's Android shared library is loadable there.
+[target.aarch64-linux-android]
+rustflags = [
+  "-C", "link-arg=-Wl,-z,max-page-size=16384",
+  "-C", "link-arg=-Wl,-z,common-page-size=16384",
+]
