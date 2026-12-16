@@ -9,7 +9,7 @@ mod models;
 mod oauth;
 mod updater;
 
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -631,6 +631,60 @@ fn record_startup_diagnostic(app: &AppHandle, message: &str) {
     }
 }
 
+/// Path of the diagnostics file, captured during setup so the run-error
+/// handler can still persist a final message even when the window never opens.
+static DIAGNOSTICS_FILE: OnceLock<std::path::PathBuf> = OnceLock::new();
+
+/// Writes the final error of a failed startup into the diagnostics file.
+fn record_run_error(message: &str) {
+    if let Some(path) = DIAGNOSTICS_FILE.get() {
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
+            let _ = writeln!(file, "[{}] {}", Utc::now().to_rfc3339(), message);
+        }
+    }
+}
+
+/// Opens the database and recovers from a corrupted database file left behind
+/// by an earlier crash. A damaged database must never turn into a permanent
+/// launch crash loop: the broken file is quarantined and a fresh one is created.
+fn open_db_with_recovery(data_dir: &std::path::Path, app: &AppHandle) -> AppResult<Db> {
+    let db_path = data_dir.join("gphoto.db");
+    match Db::open(&db_path) {
+        Ok(db) => Ok(db),
+        Err(first_error) => {
+            record_startup_diagnostic(
+                app,
+                &format!(
+                    "sqlite_open:error: {} - quarantining the database",
+                    first_error
+                ),
+            );
+            let stamp = Utc::now().format("%Y%m%d-%H%M%S");
+            for suffix in ["", "-wal", "-shm"] {
+                let damaged = std::path::PathBuf::from(format!("{}{}", db_path.display(), suffix));
+                if damaged.exists() {
+                    let quarantined = std::path::PathBuf::from(format!(
+                        "{}.corrupt-{}{}",
+                        db_path.display(),
+                        stamp,
+                        suffix
+                    ));
+                    let _ = std::fs::rename(&damaged, &quarantined);
+                }
+            }
+            record_startup_diagnostic(app, "sqlite_recovery:database_quarantined_reopening");
+            Db::open(&db_path).map_err(|second_error| {
+                record_startup_diagnostic(app, &format!("sqlite_recovery:error: {}", second_error));
+                second_error
+            })
+        }
+    }
+}
+
 // ------------------------------------------------------------------ setup
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -651,11 +705,9 @@ pub fn run() {
                 error
             })?;
             record_startup_diagnostic(app.handle(), "app_data_dir:ready");
+            let _ = DIAGNOSTICS_FILE.set(data_dir.join("startup-diagnostics.log"));
 
-            let db = Db::open(&data_dir.join("gphoto.db")).map_err(|error| {
-                record_startup_diagnostic(app.handle(), &format!("sqlite_open_or_migrate:error: {}", error));
-                error
-            })?;
+            let db = open_db_with_recovery(&data_dir, app.handle())?;
             record_startup_diagnostic(app.handle(), "sqlite:ready");
 
             let mut cfg = GphotoConfig::from_tauri_config();
@@ -714,5 +766,11 @@ pub fn run() {
             read_startup_diagnostics,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running GPhoto");
+        .unwrap_or_else(|error| {
+            // Never panic here: the release profile uses panic = "abort", so a
+            // panic would kill the process without any diagnostic trail. The
+            // message is persisted first, then the process exits cleanly.
+            record_run_error(&format!("run:error: {}", error));
+            std::process::exit(1);
+        });
 }

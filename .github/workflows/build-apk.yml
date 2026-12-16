@@ -22,7 +22,10 @@ permissions:
   contents: write
 
 env:
-  NDK_VERSION: "26.1.10909125"
+  # NDK r27+ aligns all native libraries to 16 KB pages by default, so the
+  # libgphoto_lib.so shipped in the APK loads on 16 KB page devices without
+  # relying on the explicit linker flags in .cargo/config.toml.
+  NDK_VERSION: "27.2.12479018"
 
 jobs:
   build:
