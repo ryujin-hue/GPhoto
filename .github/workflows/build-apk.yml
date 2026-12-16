@@ -181,12 +181,16 @@ jobs:
           APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | tail -n 1)
           "$APKSIGNER" verify --min-sdk-version 24 --print-certs "$APK"
 
-      - name: Verify APK ABI contents
+      - name: Verify APK ABI contents and 16 KB page alignment
         run: |
           set -e
           APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
           unzip -Z1 "$APK" | grep -Eq '^lib/arm64-v8a/[^/]+\.so$'
-          echo "Verified ARM64 native libraries in $APK"
+          ZIPALIGN="$ANDROID_HOME/build-tools/37.0.0/zipalign"
+          "$ZIPALIGN" -c -P 16 -v 4 "$APK"
+          READELF="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          python3 scripts/check-android-elf-alignment.py --apk "$APK" --readelf "$READELF"
+          echo "Verified ARM64 native libraries and 16 KB page alignment in $APK"
 
       - name: Collect the APK
         run: |
